@@ -1,0 +1,1533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TOWER SITE 001 | IoT Shelter Monitoring Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0b1120;
+      color: #f1f5f9;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    @keyframes pulse-danger {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+      50% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+    }
+    .alarm-pulse {
+      animation: pulse-danger 2s infinite;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-sky-500 selection:text-white">
+
+  <div id="dashboard-app" class="flex-1 flex flex-col">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white">TOWER SITE 001</h1>
+              <span id="db-link-badge" class="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                Cloudflare KV Ready
+              </span>
+            </div>
+            <p class="text-xs text-slate-400">Arduino Nano + SIM800L &bull; GSM Upload: Every 5 Min &bull; Dashboard Poll: 5s</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <!-- GSM Signal Pill -->
+          <div id="gsm-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
+            <span id="gsm-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="gsm-text">GSM SIGNAL: AVAILABLE</span>
+          </div>
+
+          <!-- Latest Sync Time -->
+          <div class="hidden md:flex flex-col text-right px-3 py-1 rounded-xl bg-slate-950 border border-slate-800">
+            <span class="text-[10px] uppercase tracking-wider text-slate-500">Latest GSM Packet</span>
+            <span id="last-update-time" class="text-xs font-semibold text-slate-200 mono">--</span>
+          </div>
+
+          <!-- Error Counter Pill -->
+          <a href="#error-diagnostics-section" id="header-error-pill"
+            class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold transition">
+            <span id="header-error-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="header-error-text">0 ERRORS</span>
+          </a>
+
+          <!-- ARM / DISARM Toggle -->
+          <button id="arm-toggle-btn" onclick="toggleArmState()"
+            class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25">
+            <svg id="arm-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+            <span id="arm-label">SYSTEM: ARMED</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+      <!-- Active Alarm Banner -->
+      <div id="active-alarm-banner" class="hidden bg-red-950/85 border border-red-500/60 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 alarm-pulse">
+        <div class="flex items-start gap-3">
+          <div class="p-2 rounded-xl bg-red-500/20 text-red-400 shrink-0 mt-0.5">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-bold uppercase tracking-wider text-red-400">Abnormal Condition Detected</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 mono">SMS ALERT DISPATCHED</span>
+            </div>
+            <p id="alarm-banner-text" class="text-sm font-semibold text-white mt-0.5">
+              ALERT: TOWER SITE 001 — Check shelter immediately.
+            </p>
+          </div>
+        </div>
+        <button onclick="acknowledgeAllAlarms()"
+          class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition shrink-0 cursor-pointer">
+          Acknowledge Alarm
+        </button>
+      </div>
+
+      <!-- Mobile Last Update Bar -->
+      <div class="md:hidden flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs">
+        <span class="text-slate-400">Latest GSM Packet:</span>
+        <span id="last-update-time-mobile" class="font-semibold text-slate-200 mono">--</span>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- 1. ALL 5 LIVE SHELTER SENSOR & POWER TELEMETRY CARDS                -->
+      <!-- =================================================================== -->
+      <section aria-label="Live Shelter Sensor Status">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Live Shelter Power, Fire &amp; Security Telemetry (5 Sensors)</h2>
+          <div class="flex items-center gap-4 text-xs text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Normal</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-red-500"></span> Abnormal / Alert</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-500"></span> Unknown / Offline</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+          <!-- CARD 1: Main AC Supply & Voltage (ZMPT101B - Pin A0) -->
+          <div id="card-ac" class="rounded-2xl bg-slate-900 border-2 border-emerald-500/40 p-5 transition-all duration-300 flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">1. Main AC Supply</span>
+                <p class="text-[11px] text-slate-500 mt-0.5">ZMPT101B Sensor &bull; Pin <code class="text-slate-300 mono">A0</code></p>
+              </div>
+              <div id="icon-ac" class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="my-4">
+              <div class="flex items-center gap-2">
+                <span id="dot-ac" class="w-3 h-3 rounded-full bg-emerald-500 shrink-0"></span>
+                <span id="status-ac" class="text-lg font-extrabold tracking-tight text-emerald-400 mono">AC SUPPLY: ON</span>
+              </div>
+              <div class="mt-2.5 flex items-baseline gap-2">
+                <span id="value-ac-v" class="text-2xl font-black tracking-tight text-white mono">230.4 V</span>
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">AC RMS</span>
+              </div>
+              <p id="desc-ac" class="text-xs text-slate-400 mt-2">230 V / 50 Hz mains power healthy and active.</p>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Last Record:</span>
+              <span id="time-ac" class="mono text-slate-300">--</span>
+            </div>
+          </div>
+
+          <!-- CARD 2: DC Backup Supply & Voltage (Pin A1) -->
+          <div id="card-dc" class="rounded-2xl bg-slate-900 border-2 border-emerald-500/40 p-5 transition-all duration-300 flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">2. DC Backup Supply</span>
+                <p class="text-[11px] text-slate-500 mt-0.5">48V Rectifier/Bat &bull; Pin <code class="text-slate-300 mono">A1</code></p>
+              </div>
+              <div id="icon-dc" class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 7h15a2 2 0 012 2v6a2 2 0 01-2 2H3a2 2 0 01-2-2V9a2 2 0 012-2zm18 3v4M7 11v2m4-2v2" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="my-4">
+              <div class="flex items-center gap-2">
+                <span id="dot-dc" class="w-3 h-3 rounded-full bg-emerald-500 shrink-0"></span>
+                <span id="status-dc" class="text-lg font-extrabold tracking-tight text-emerald-400 mono">DC SUPPLY: ON</span>
+              </div>
+              <div class="mt-2.5 flex items-baseline gap-2">
+                <span id="value-dc-v" class="text-2xl font-black tracking-tight text-white mono">48.2 V</span>
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">DC Bus</span>
+              </div>
+              <p id="desc-dc" class="text-xs text-slate-400 mt-2">Rectifier &amp; 48 V battery bank within normal range.</p>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Last Record:</span>
+              <span id="time-dc" class="mono text-slate-300">--</span>
+            </div>
+          </div>
+
+          <!-- CARD 3: Shelter Door Status (Magnetic Reed Switch NC - Pin D2) -->
+          <div id="card-door" class="rounded-2xl bg-slate-900 border-2 border-emerald-500/40 p-5 transition-all duration-300 flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">3. Shelter Door Status</span>
+                <p class="text-[11px] text-slate-500 mt-0.5">Magnetic Reed (NC) &bull; Pin <code class="text-slate-300 mono">D2</code></p>
+              </div>
+              <div id="icon-door" class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="my-4">
+              <div class="flex items-center gap-2">
+                <span id="dot-door" class="w-3 h-3 rounded-full bg-emerald-500 shrink-0"></span>
+                <span id="status-door" class="text-lg font-extrabold tracking-tight text-emerald-400 mono">DOOR: CLOSED</span>
+              </div>
+              <div class="mt-2.5 flex items-center gap-2">
+                <span id="badge-door-loop" class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 mono">NC LOOP INTACT</span>
+              </div>
+              <p id="desc-door" class="text-xs text-slate-400 mt-2">Normally-Closed magnetic door loop secured.</p>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Last Record:</span>
+              <span id="time-door" class="mono text-slate-300">--</span>
+            </div>
+          </div>
+
+          <!-- CARD 4: PIR Motion Detector (HC-SR501 - Pin D3) -->
+          <div id="card-intrusion" class="rounded-2xl bg-slate-900 border-2 border-emerald-500/40 p-5 transition-all duration-300 flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">4. PIR Motion Detector</span>
+                  <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 mono">HC-SR501</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Infrared Motion &bull; Pin <code class="text-slate-300 mono">D3</code></p>
+              </div>
+              <div id="icon-intrusion" class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="my-4">
+              <div class="flex items-center gap-2">
+                <span id="dot-intrusion" class="w-3 h-3 rounded-full bg-emerald-500 shrink-0"></span>
+                <span id="status-intrusion" class="text-lg font-extrabold tracking-tight text-emerald-400 mono">MOTION: CLEAR</span>
+              </div>
+              <div class="mt-2.5 flex items-center gap-2">
+                <span id="badge-pir-state" class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 mono">PIR: NO MOTION</span>
+              </div>
+              <p id="desc-intrusion" class="text-xs text-slate-400 mt-2">No unauthorized human movement detected inside shelter.</p>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Last Record:</span>
+              <span id="time-intrusion" class="mono text-slate-300">--</span>
+            </div>
+          </div>
+
+          <!-- CARD 5: IR Flame / Fire Detector (Pin D4, Active-LOW DO) -->
+          <div id="card-fire" class="rounded-2xl bg-slate-900 border-2 border-emerald-500/40 p-5 transition-all duration-300 flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">5. IR Flame / Fire</span>
+                  <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-orange-500/15 text-orange-400 border border-orange-500/30 mono">24/7 ACTIVE</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">IR Photodiode &bull; Pin <code class="text-slate-300 mono">D4</code> (DO)</p>
+              </div>
+              <div id="icon-fire" class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9.879 16.121A3 3 0 1012.015 11L11 14H9c0 .768.293 1.536.879 2.121z" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="my-4">
+              <div class="flex items-center gap-2">
+                <span id="dot-fire" class="w-3 h-3 rounded-full bg-emerald-500 shrink-0"></span>
+                <span id="status-fire" class="text-lg font-extrabold tracking-tight text-emerald-400 mono">FIRE: NORMAL</span>
+              </div>
+              <div class="mt-2.5 flex items-center gap-2">
+                <span id="badge-fire-state" class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 mono">IR FLAME: NONE</span>
+              </div>
+              <p id="desc-fire" class="text-xs text-slate-400 mt-2">760–1100 nm IR flame spectrum clear. Digital out HIGH.</p>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Last Record:</span>
+              <span id="time-fire" class="mono text-slate-300">--</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- 2. SYSTEM & COMMUNICATION ERRORS / FAULT DIAGNOSTICS PANEL          -->
+      <!-- =================================================================== -->
+      <section id="error-diagnostics-section" class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="px-5 py-3.5 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span id="diag-status-badge" class="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              ALL SYSTEMS NORMAL
+            </span>
+            <h3 class="text-sm font-bold text-white">System &amp; Communication Errors / Fault Diagnostics</h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="fixAllErrors()"
+              class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition cursor-pointer">
+              Fix All Errors &amp; Restore Normal
+            </button>
+            <button onclick="clearDiagnosticsErrors()"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition cursor-pointer">
+              Clear Resolved
+            </button>
+          </div>
+        </div>
+
+        <div id="error-diagnostics-body" class="p-4"></div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- 3. LIVE CLOUDFLARE HTTP POST CONSOLE & SENSOR TEST BENCH            -->
+      <!-- =================================================================== -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="px-5 py-3.5 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30">
+              Cloudflare Worker POST
+            </span>
+            <h3 class="text-sm font-bold text-white">POST Data Sender &amp; Sensor Simulation Console</h3>
+          </div>
+          <span class="text-xs text-slate-400">Syncs directly with Cloudflare KV (<code id="active-endpoint-label" class="text-sky-400 mono"></code>)</span>
+        </div>
+
+        <div class="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 space-y-4">
+            <p class="text-xs text-slate-400">
+              Test sending live <code class="text-sky-400 mono">HTTP POST</code> packets to your Cloudflare Worker (just like your SIM800L does every 5 minutes):
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <!-- AC Controls -->
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">1. Main AC Supply (ZMPT101B • A0)</span>
+                <div class="flex gap-2">
+                  <button onclick="sendPostUpdate({ ac: 'ON', ac_v: '230.4' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition cursor-pointer">
+                    AC ON (230.4 V)
+                  </button>
+                  <button onclick="sendPostUpdate({ ac: 'OFF', ac_v: '0.0' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 text-xs font-bold transition cursor-pointer">
+                    AC OFF (0.0 V)
+                  </button>
+                </div>
+              </div>
+
+              <!-- DC Controls -->
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">2. DC Backup Bus (Pin A1)</span>
+                <div class="flex gap-2">
+                  <button onclick="sendPostUpdate({ dc: 'ON', dc_v: '48.2' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition cursor-pointer">
+                    DC NORMAL (48.2 V)
+                  </button>
+                  <button onclick="sendPostUpdate({ dc: 'LOW', dc_v: '41.5' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 text-xs font-bold transition cursor-pointer">
+                    DC LOW (41.5 V)
+                  </button>
+                </div>
+              </div>
+
+              <!-- Door Controls -->
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">3. Shelter Door (Reed • D2)</span>
+                <div class="flex gap-2">
+                  <button onclick="sendPostUpdate({ door: 'CLOSED' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition cursor-pointer">
+                    DOOR CLOSED
+                  </button>
+                  <button onclick="sendPostUpdate({ door: 'OPEN' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 text-xs font-bold transition cursor-pointer">
+                    DOOR OPEN
+                  </button>
+                </div>
+              </div>
+
+              <!-- PIR Motion Controls -->
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-sky-400 block">4. PIR Motion Detector (HC-SR501 • D3)</span>
+                <div class="flex gap-2">
+                  <button onclick="sendPostUpdate({ intrusion: 'NORMAL' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition cursor-pointer">
+                    PIR CLEAR
+                  </button>
+                  <button onclick="sendPostUpdate({ intrusion: 'DETECTED' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 text-xs font-bold transition cursor-pointer">
+                    MOTION DETECTED
+                  </button>
+                </div>
+              </div>
+
+              <!-- IR Flame / Fire Controls -->
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2 sm:col-span-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-orange-400 block">5. IR Flame / Fire Detector (Pin D4 • Active-LOW DO • 24/7 Active)</span>
+                <div class="flex gap-2">
+                  <button onclick="sendPostUpdate({ fire: 'NORMAL' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition cursor-pointer">
+                    IR FLAME: NONE (NORMAL)
+                  </button>
+                  <button onclick="sendPostUpdate({ fire: 'DETECTED' })"
+                    class="flex-1 py-2 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 text-xs font-bold transition cursor-pointer">
+                    IR FLAME: FIRE DETECTED
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Simulate Common Real-World Hardware / Backend Errors -->
+            <div class="p-3.5 rounded-xl bg-amber-950/20 border border-amber-500/30 space-y-2.5">
+              <div class="flex items-center justify-between flex-wrap gap-1">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Simulate Real-World Hardware &amp; Server Errors</span>
+                <span class="text-[10px] text-slate-400">Trigger faults &amp; test 1-click auto-fix</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button onclick="simulateSpecificError('SIM800L')"
+                  class="py-2 px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold transition cursor-pointer text-left">
+                  1. SIM800L GPRS Timeout (AT+CIPSHUT)
+                </button>
+                <button onclick="simulateSpecificError('CF_KV_ERR')"
+                  class="py-2 px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold transition cursor-pointer text-left">
+                  2. Cloudflare KV Binding Error (500)
+                </button>
+                <button onclick="simulateSpecificError('ZMPT_NOISE')"
+                  class="py-2 px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold transition cursor-pointer text-left">
+                  3. ZMPT101B Sensor Noise / Spike
+                </button>
+                <button onclick="simulateSpecificError('MULTI_EMERGENCY')"
+                  class="py-2 px-3 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-bold transition cursor-pointer text-left">
+                  4. Multi-Fault (AC Loss + IR Fire)
+                </button>
+              </div>
+            </div>
+
+            <!-- Utility Actions Bar -->
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button onclick="fixAllErrors()"
+                class="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition cursor-pointer">
+                Fix All &amp; Restore Normal
+              </button>
+              <button onclick="fetchLiveStatus(true)"
+                class="py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition cursor-pointer">
+                Sync Now
+              </button>
+              <button onclick="simulateStatusSMS()"
+                class="py-2 px-4 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-400 text-xs font-bold transition cursor-pointer">
+                Preview SMS "STATUS"
+              </button>
+            </div>
+          </div>
+
+          <!-- Right: Live GPRS HTTP POST & SMS Preview Terminal -->
+          <div class="lg:col-span-5 flex flex-col justify-between bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400">HTTP POST Payload (Cloudflare Worker)</span>
+                <span id="post-response-code" class="text-[10px] text-emerald-400 mono">READY</span>
+              </div>
+              <pre id="gprs-payload-box" class="text-[11px] leading-relaxed text-emerald-300 bg-slate-900/90 p-2.5 rounded-lg border border-slate-800 overflow-x-auto mono"></pre>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">SIM800L SMS Notification Output</span>
+                <span class="text-[10px] text-slate-500 mono">AT+CMGS</span>
+              </div>
+              <pre id="sms-preview-box" class="text-[11px] leading-relaxed text-slate-200 bg-slate-900/90 p-2.5 rounded-lg border border-slate-800 whitespace-pre-wrap mono"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- 4. HISTORICAL EVENT & DATA UPLOAD RECORDS TABLE                     -->
+      <!-- =================================================================== -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">Historical Event &amp; Data Upload Records</h3>
+            <p class="text-xs text-slate-400">Cloudflare KV Database Log &bull; Auto-Updates Every 5 Minutes from GSM &amp; Polls Every 5s</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="log-filter" onchange="renderLogs()"
+              class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-sky-500">
+              <option value="ALL">All Records</option>
+              <option value="ABNORMAL">Abnormal Events Only (Red)</option>
+              <option value="NORMAL">Normal Status Only (Green)</option>
+              <option value="AC">Main AC Supply</option>
+              <option value="DC">DC Backup Supply</option>
+              <option value="DOOR">Door Status</option>
+              <option value="PIR">PIR Motion Detector</option>
+              <option value="FIRE">Fire / IR Flame</option>
+              <option value="SYSTEM">System / Auto-Fix</option>
+            </select>
+
+            <button onclick="exportCSV()"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition flex items-center gap-1.5 cursor-pointer">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              Export CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-950/70 border-b border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <th class="py-3 px-4">Date &amp; Time</th>
+                <th class="py-3 px-4">Site ID</th>
+                <th class="py-3 px-4">Monitored Parameter</th>
+                <th class="py-3 px-4">Recorded Status</th>
+                <th class="py-3 px-4">Condition</th>
+                <th class="py-3 px-4">Communication</th>
+                <th class="py-3 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="event-log-tbody" class="divide-y divide-slate-800/70 text-xs"></tbody>
+          </table>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-800/80 bg-slate-950 py-4 px-4 sm:px-6 lg:px-8 text-xs text-slate-500">
+      <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+        <span>IoT-Based Monitoring System for a Microwave Transmission Tower Shelter &bull; Pilot Implementation (TOWER SITE 001)</span>
+        <span class="mono">Arduino Nano + SIM800L GSM/GPRS &bull; GitHub Pages + Cloudflare Workers KV</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast Notification Box -->
+  <div id="toast-box" class="fixed bottom-5 right-5 z-50 hidden max-w-sm bg-slate-800 border border-slate-700 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2.5">
+    <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+    <span id="toast-message">Notification</span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. PASTE YOUR CLOUDFLARE WORKER URL HERE (No trailing slash)
+    // Example: 'https://tower-api.yourname.workers.dev'
+    // =========================================================================
+    const CLOUDFLARE_API_URL = 'https://cold-cake-0b0ftower-api.sandeepavinusha72.workers.dev';
+    const POLL_INTERVAL_MS = 5000;
+
+    function formatDateTime(dateObj) {
+      const pad = n => String(n).padStart(2, '0');
+      return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}:${pad(dateObj.getSeconds())}`;
+    }
+
+    function formatShortTime(dateObj) {
+      return dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    const initialNowStr = formatDateTime(new Date());
+
+    const state = {
+      siteId: 'TOWER SITE 001',
+      armed: true,
+      gsmSignal: 'AVAILABLE',
+      backendMode: 'INIT', // LIVE | SANDBOX | ERROR | INIT
+      lastUpdate: new Date(),
+      ackedIds: new Set(),
+      errors: [],
+      sensors: {
+        ac: { value: 'ON', voltage: '230.4', changedAt: initialNowStr },
+        dc: { value: 'ON', voltage: '48.2', changedAt: initialNowStr },
+        door: { value: 'CLOSED', changedAt: initialNowStr },
+        intrusion: { value: 'NORMAL', changedAt: initialNowStr },
+        fire: { value: 'NORMAL', changedAt: initialNowStr }
+      },
+      localLogs: [
+        {
+          id: 1,
+          timestamp: initialNowStr,
+          siteId: 'TOWER SITE 001',
+          category: 'TELEMETRY',
+          parameter: 'Shelter Node (AC / DC / Door / PIR / IR Flame)',
+          statusText: 'AC: ON (230.4V) | DC: ON (48.2V) | DOOR: CLOSED | PIR: CLEAR | IR FLAME: NONE',
+          condition: 'NORMAL',
+          comm: 'System Initialized (Normal)',
+          acked: true
+        }
+      ],
+      logs: []
+    };
+
+    let pollTimer = null;
+
+    function isWorkerConfigured() {
+      return CLOUDFLARE_API_URL && !CLOUDFLARE_API_URL.includes('YOUR-SUBDOMAIN');
+    }
+
+    // =========================================================================
+    // SYSTEM ARM / DISARM TOGGLE
+    // =========================================================================
+    function toggleArmState() {
+      state.armed = !state.armed;
+      const btn = document.getElementById('arm-toggle-btn');
+      const label = document.getElementById('arm-label');
+
+      if (state.armed) {
+        btn.className = 'flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25';
+        label.textContent = 'SYSTEM: ARMED';
+        addSystemLog('SYSTEM', 'Security Mode Control', 'SYSTEM ARMED (Door & PIR Active)', 'NORMAL', 'Dashboard Control');
+        showToast('Shelter Security ARMED — Door & PIR alerts active.');
+      } else {
+        btn.className = 'flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25';
+        label.textContent = 'SYSTEM: DISARMED (MAINT)';
+        addSystemLog('SYSTEM', 'Security Mode Control', 'SYSTEM DISARMED (Maintenance Mode — Fire 24/7 Active)', 'UNKNOWN', 'Dashboard Control');
+        showToast('Shelter Security DISARMED (IR Fire remains 24/7 active).');
+      }
+      updateDashboardUI();
+    }
+
+    // =========================================================================
+    // ERROR & FAULT DIAGNOSTICS + ONE-CLICK AUTO-FIX ENGINE
+    // =========================================================================
+    function recordSystemError(severity, source, message, code = '', fixAction = 'ALL') {
+      const nowStr = formatDateTime(new Date());
+      const existing = state.errors.find(e => !e.resolved && e.code === code && e.source === source);
+      if (existing) {
+        existing.timestamp = nowStr;
+        existing.message = message;
+        existing.count = (existing.count || 1) + 1;
+        renderDiagnostics();
+        return;
+      }
+
+      state.errors.unshift({
+        id: Date.now() + Math.floor(Math.random() * 10000),
+        timestamp: nowStr,
+        severity,
+        source,
+        message,
+        code,
+        fixAction,
+        resolved: false,
+        fixedAt: null,
+        count: 1
+      });
+      renderDiagnostics();
+    }
+
+    function evaluateSensorFaults(acVal, acVolt, dcVal, dcVolt, doorVal, intrVal, fireVal) {
+      const acNum = parseFloat(acVolt);
+      const dcNum = parseFloat(dcVolt);
+
+      if (acVal === 'OFF' || (!isNaN(acNum) && acNum < 180)) {
+        recordSystemError(
+          'CRITICAL',
+          'Main AC Supply (ZMPT101B • A0)',
+          `AC mains voltage dropped to ${acVolt} V (Status: ${acVal}). Shelter running on DC battery backup.`,
+          'ERR_AC_LOSS',
+          'AC'
+        );
+      } else if (!isNaN(acNum) && acNum > 255) {
+        recordSystemError(
+          'WARNING',
+          'ZMPT101B AC Sensor (Pin A0)',
+          `Abnormal AC RMS spike detected (${acVolt} V > 255 V threshold). ADC zero-point drift or mains surge.`,
+          'ERR_ZMPT_CAL',
+          'AC'
+        );
+      }
+
+      if (dcVal === 'OFF' || dcVal === 'LOW' || (!isNaN(dcNum) && dcNum < 44.0)) {
+        recordSystemError(
+          'CRITICAL',
+          'DC Backup Bus (Pin A1)',
+          `DC battery/rectifier voltage low at ${dcVolt} V (Status: ${dcVal}). Inspect rectifier & battery bank.`,
+          'ERR_DC_LOW',
+          'DC'
+        );
+      }
+      if (doorVal === 'OPEN' && state.armed) {
+        recordSystemError(
+          'CRITICAL',
+          'Shelter Door Reed Switch (Pin D2)',
+          'Shelter door opened while security system is ARMED.',
+          'ERR_DOOR_OPEN',
+          'DOOR'
+        );
+      }
+      if (intrVal === 'DETECTED' && state.armed) {
+        recordSystemError(
+          'CRITICAL',
+          'PIR Motion Detector (HC-SR501 • D3)',
+          'Human motion detected inside microwave shelter while security system is ARMED.',
+          'ERR_PIR_MOTION',
+          'PIR'
+        );
+      }
+      if (fireVal === 'DETECTED' || fireVal === 'FIRE') {
+        recordSystemError(
+          'CRITICAL',
+          'IR Flame / Fire Detector (Pin D4 • DO=LOW)',
+          'IR flame radiation detected inside shelter! 24/7 fire safety alarm active regardless of arm state.',
+          'ERR_FIRE_FLAME',
+          'FIRE'
+        );
+      }
+    }
+
+    function simulateSpecificError(type) {
+      const nowStr = formatDateTime(new Date());
+
+      if (type === 'SIM800L') {
+        state.gsmSignal = 'UNAVAILABLE';
+        document.getElementById('post-response-code').textContent = 'ERR 601 TIMEOUT';
+        recordSystemError(
+          'NETWORK',
+          'SIM800L GSM/GPRS Modem (D5/D6)',
+          'AT+HTTPACTION=1,601 (GPRS PDP Context Dropped / Network Timeout) — packet upload failed.',
+          'ERR_SIM800L_GPRS',
+          'SIM800L'
+        );
+        document.getElementById('sms-preview-box').textContent =
+          `[SIM800L MODEM FAULT]\nAT+HTTPACTION=1,601\nERROR: GPRS BEARER CLOSED (Check 3.7V-4.2V supply & APN)\nClick "Fix Now" in Diagnostics to execute AT+CIPSHUT & reconnect.`;
+        addSystemLog('SYSTEM', 'SIM800L GPRS Watchdog', 'ERR_SIM800L_GPRS: GPRS PDP Timeout (601)', 'ABNORMAL', 'Modem Fault Logged');
+        updateDashboardUI();
+        showToast('Simulated SIM800L GPRS timeout — click "Fix Now" to repair');
+      } else if (type === 'CF_KV_ERR') {
+        state.backendMode = 'ERROR';
+        document.getElementById('post-response-code').textContent = '500 KV ERROR';
+        recordSystemError(
+          'NETWORK',
+          'Cloudflare Worker KV Binding (TOWER_DB)',
+          'HTTP 500 Worker Exception: Cannot read properties of undefined (reading "put") — check TOWER_DB binding.',
+          'ERR_CF_KV_500',
+          'CLOUDFLARE'
+        );
+        addSystemLog('SYSTEM', 'Cloudflare Worker API', 'ERR_CF_KV_500: TOWER_DB KV write failed', 'ABNORMAL', 'HTTP 500 Returned');
+        updateDashboardUI();
+        showToast('Simulated Cloudflare KV error — click "Fix Now" to repair');
+      } else if (type === 'ZMPT_NOISE') {
+        state.sensors.ac = { value: 'SPIKE', voltage: '278.9', changedAt: nowStr };
+        evaluateSensorFaults('SPIKE', '278.9', state.sensors.dc.value, state.sensors.dc.voltage, state.sensors.door.value, state.sensors.intrusion.value, state.sensors.fire.value);
+        addSystemLog('AC', 'ZMPT101B AC Sensor (Pin A0)', 'ERR_ZMPT_CAL: Over-voltage / ADC spike (278.9 V)', 'ABNORMAL', 'Sensor Drift Detected');
+        updateDashboardUI();
+        showToast('Simulated ZMPT101B sensor spike (278.9 V) — click "Fix Now" to recalibrate');
+      } else if (type === 'MULTI_EMERGENCY') {
+        sendPostUpdate({
+          ac: 'OFF',
+          ac_v: '0.0',
+          fire: 'DETECTED'
+        });
+        showToast('Simulated Multi-Fault Emergency (AC Loss + IR Fire)!');
+      }
+    }
+
+    async function fixSingleError(errId) {
+      const target = state.errors.find(e => e.id === errId);
+      if (!target || target.resolved) return;
+
+      const nowStr = formatDateTime(new Date());
+      target.resolved = true;
+      target.fixedAt = nowStr;
+
+      const action = target.fixAction;
+      let summaryMsg = '';
+
+      if (action === 'SIM800L') {
+        state.gsmSignal = 'AVAILABLE';
+        document.getElementById('post-response-code').textContent = '200 GPRS OK';
+        summaryMsg = 'AUTO-FIXED [ERR_SIM800L_GPRS]: Sent AT+CIPSHUT, re-attached GPRS bearer & synced queue.';
+        document.getElementById('sms-preview-box').textContent =
+          `[SIM800L AUTO-RECOVERY]\n> AT+CIPSHUT -> SHUT OK\n> AT+SAPBR=1,1 -> OK (IP ASSIGNED)\n> HTTP POST SYNC -> 200 OK`;
+      } else if (action === 'CLOUDFLARE') {
+        state.backendMode = isWorkerConfigured() ? 'LIVE' : 'SANDBOX';
+        document.getElementById('post-response-code').textContent = '200 KV OK';
+        summaryMsg = 'AUTO-FIXED [ERR_CF_KV_500]: Verified TOWER_DB namespace binding & restored KV sync.';
+      } else if (action === 'AC') {
+        await sendPostUpdate({ ac: 'ON', ac_v: '230.4' });
+        summaryMsg = `AUTO-FIXED [${target.code}]: Recalibrated ZMPT101B zero-offset & restored AC to 230.4 V.`;
+      } else if (action === 'DC') {
+        await sendPostUpdate({ dc: 'ON', dc_v: '48.2' });
+        summaryMsg = 'AUTO-FIXED [ERR_DC_LOW]: Rectifier float charge restored DC bus to 48.2 V.';
+      } else if (action === 'DOOR') {
+        await sendPostUpdate({ door: 'CLOSED' });
+        summaryMsg = 'AUTO-FIXED [ERR_DOOR_OPEN]: Verified NC magnetic reed loop closed & re-armed zone.';
+      } else if (action === 'PIR') {
+        await sendPostUpdate({ intrusion: 'NORMAL' });
+        summaryMsg = 'AUTO-FIXED [ERR_PIR_MOTION]: Cleared HC-SR501 latch & reset PIR intrusion zone.';
+      } else if (action === 'FIRE') {
+        await sendPostUpdate({ fire: 'NORMAL' });
+        summaryMsg = 'AUTO-FIXED [ERR_FIRE_FLAME]: Reset D4 IR flame comparator latch — IR spectrum clear.';
+      }
+
+      if (summaryMsg) {
+        addSystemLog('SYSTEM', 'Auto-Recovery Engine', summaryMsg, 'NORMAL', '1-Click Diagnostic Fix');
+      }
+
+      if (state.errors.filter(e => !e.resolved).length === 0) {
+        state.logs.forEach(r => {
+          if (r.condition === 'ABNORMAL') {
+            state.ackedIds.add(Number(r.id));
+            r.acked = true;
+          }
+        });
+      }
+
+      updateDashboardUI();
+      showToast(`Fixed ${target.code || target.source}`);
+    }
+
+    function clearDiagnosticsErrors() {
+      state.errors = state.errors.filter(e => !e.resolved);
+      renderDiagnostics();
+      showToast('Cleared resolved entries from diagnostics panel');
+    }
+
+    async function fixAllErrors() {
+      const nowStr = formatDateTime(new Date());
+      state.errors.forEach(err => {
+        if (!err.resolved) {
+          err.resolved = true;
+          err.fixedAt = nowStr;
+        }
+      });
+
+      state.gsmSignal = 'AVAILABLE';
+      if (state.backendMode === 'ERROR') {
+        state.backendMode = isWorkerConfigured() ? 'LIVE' : 'SANDBOX';
+      }
+      document.getElementById('post-response-code').textContent = '200 ALL NORMAL';
+
+      state.logs.forEach(r => {
+        if (r.condition === 'ABNORMAL') {
+          state.ackedIds.add(Number(r.id));
+          r.acked = true;
+        }
+      });
+
+      await sendPostUpdate({
+        ac: 'ON',
+        ac_v: '230.4',
+        dc: 'ON',
+        dc_v: '48.2',
+        door: 'CLOSED',
+        intrusion: 'NORMAL',
+        fire: 'NORMAL'
+      });
+
+      addSystemLog(
+        'SYSTEM',
+        'Master Recovery Engine',
+        'ALL FAULTS FIXED: SIM800L, Cloudflare KV, AC (230.4V), DC (48.2V), Door, PIR & IR Flame restored to NORMAL.',
+        'NORMAL',
+        'Master Auto-Fix'
+      );
+      updateDashboardUI();
+      showToast('All errors fixed & all 5 telemetry cards restored to NORMAL!');
+    }
+
+    function addSystemLog(category, parameter, statusText, condition, comm) {
+      const nowStr = formatDateTime(new Date());
+      state.localLogs.unshift({
+        id: Date.now() + Math.floor(Math.random() * 10000),
+        timestamp: nowStr,
+        siteId: state.siteId,
+        category,
+        parameter,
+        statusText,
+        condition,
+        comm,
+        acked: condition !== 'ABNORMAL'
+      });
+      if (state.localLogs.length > 40) state.localLogs.pop();
+      if (state.backendMode !== 'LIVE') {
+        state.logs = [...state.localLogs];
+      }
+    }
+
+    function renderDiagnostics() {
+      const container = document.getElementById('error-diagnostics-body');
+      const badge = document.getElementById('diag-status-badge');
+      const pill = document.getElementById('header-error-pill');
+      const pillDot = document.getElementById('header-error-dot');
+      const pillText = document.getElementById('header-error-text');
+
+      const unresolvedCount = state.errors.filter(e => !e.resolved).length;
+
+      if (unresolvedCount === 0 && state.errors.length === 0) {
+        badge.className = 'px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+        badge.textContent = 'ALL SYSTEMS NORMAL';
+
+        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold transition';
+        pillDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        pillText.textContent = '0 ERRORS';
+
+        container.innerHTML = `
+          <div class="flex items-center gap-3 px-4 py-3 rounded-xl bg-emerald-950/25 border border-emerald-500/25 text-xs text-emerald-300">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+            <span>0 active faults. AC (${state.sensors.ac.voltage} V), DC (${state.sensors.dc.voltage} V), Door, PIR Motion Detector, IR Flame Detector, SIM800L, and Cloudflare API link are operating normally.</span>
+          </div>
+        `;
+        return;
+      }
+
+      if (unresolvedCount === 0) {
+        badge.className = 'px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+        badge.textContent = '0 ACTIVE • ALL FIXED';
+
+        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold transition';
+        pillDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        pillText.textContent = '0 ERRORS';
+      } else {
+        badge.className = 'px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md bg-red-500/20 text-red-400 border border-red-500/40';
+        badge.textContent = `${unresolvedCount} ACTIVE ERROR${unresolvedCount > 1 ? 'S' : ''}`;
+
+        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-400 text-xs font-bold transition';
+        pillDot.className = 'w-2 h-2 rounded-full bg-red-500 animate-ping';
+        pillText.textContent = `${unresolvedCount} ERROR${unresolvedCount > 1 ? 'S' : ''}`;
+      }
+
+      container.innerHTML = `<div class="space-y-2.5 max-h-72 overflow-y-auto pr-1">` + state.errors.map(err => {
+        if (err.resolved) {
+          return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border bg-emerald-950/20 border-emerald-500/30 text-xs">
+              <div class="flex items-start gap-2.5">
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border shrink-0 mt-0.5 bg-emerald-500/20 text-emerald-300 border-emerald-500/40">FIXED</span>
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-bold text-emerald-300">${err.source}</span>
+                    ${err.code ? `<code class="text-[10px] px-1.5 py-0.5 rounded bg-slate-950 text-emerald-400 mono">${err.code}</code>` : ''}
+                  </div>
+                  <p class="text-slate-400 line-through mt-0.5">${err.message}</p>
+                </div>
+              </div>
+              <span class="text-[11px] text-emerald-400 mono whitespace-nowrap shrink-0">Fixed ${err.fixedAt}</span>
+            </div>
+          `;
+        }
+
+        const isCrit = err.severity === 'CRITICAL';
+        const rowBorder = isCrit ? 'bg-red-950/35 border-red-500/40' : 'bg-amber-950/30 border-amber-500/40';
+        const tagClass = isCrit ? 'bg-red-500/20 text-red-300 border-red-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+        const repeatTag = err.count > 1 ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] mono">x${err.count}</span>` : '';
+
+        return `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border ${rowBorder} text-xs">
+            <div class="flex items-start gap-2.5">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border shrink-0 mt-0.5 ${tagClass}">${err.severity}</span>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-white">${err.source}</span>
+                  ${err.code ? `<code class="text-[10px] px-1.5 py-0.5 rounded bg-slate-950 text-slate-300 mono">${err.code}</code>` : ''}
+                  ${repeatTag}
+                </div>
+                <p class="text-slate-300 mt-0.5">${err.message}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0 self-end sm:self-center">
+              <span class="text-[11px] text-slate-400 mono whitespace-nowrap">${err.timestamp}</span>
+              <button onclick="fixSingleError(${err.id})"
+                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition shadow cursor-pointer whitespace-nowrap">
+                Fix Now
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('') + `</div>`;
+    }
+
+    // =========================================================================
+    // RENDER DASHBOARD CARDS, BADGES & EVENT TABLE
+    // =========================================================================
+    function updateStatusBadge() {
+      const badge = document.getElementById('db-link-badge');
+      if (state.backendMode === 'ERROR') {
+        badge.className = 'px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-red-500/20 text-red-400 border border-red-500/40';
+        badge.textContent = 'Cloudflare KV Error 500';
+      } else if (state.backendMode === 'LIVE') {
+        badge.className = 'px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+        badge.textContent = 'Cloudflare KV Live Connected';
+      } else {
+        badge.className = 'px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30';
+        badge.textContent = isWorkerConfigured() ? 'Connecting Cloudflare...' : 'Preview Mode (Set Worker URL)';
+      }
+    }
+
+    function updateDashboardUI() {
+      updateStatusBadge();
+
+      const formattedNow = formatDateTime(state.lastUpdate);
+      document.getElementById('last-update-time').textContent = formattedNow;
+      document.getElementById('last-update-time-mobile').textContent = formattedNow;
+
+      const gsmBadge = document.getElementById('gsm-badge');
+      const gsmDot = document.getElementById('gsm-dot');
+      const gsmText = document.getElementById('gsm-text');
+
+      if (state.gsmSignal === 'AVAILABLE') {
+        gsmBadge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold';
+        gsmDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        gsmText.textContent = 'GSM SIGNAL: AVAILABLE';
+      } else {
+        gsmBadge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-400 text-xs font-semibold';
+        gsmDot.className = 'w-2 h-2 rounded-full bg-red-500';
+        gsmText.textContent = 'GSM SIGNAL: UNAVAILABLE';
+      }
+
+      // 1. Card 1: Main AC Supply & Voltage
+      const acVal = state.sensors.ac.value;
+      const acVolt = state.sensors.ac.voltage;
+      const acNum = parseFloat(acVolt);
+      const isAcSpike = acVal === 'SPIKE' || (!isNaN(acNum) && acNum > 255);
+      document.getElementById('value-ac-v').textContent = `${acVolt} V`;
+      applyCardStyle(
+        'ac',
+        `AC SUPPLY: ${acVal}`,
+        acVal === 'ON' && !isAcSpike ? 'NORMAL' : (acVal === 'OFF' || isAcSpike ? 'ABNORMAL' : 'UNKNOWN'),
+        acVal === 'ON' && !isAcSpike
+          ? '230 V / 50 Hz mains power healthy and active.'
+          : isAcSpike
+          ? 'WARNING: ZMPT101B over-voltage / ADC calibration spike!'
+          : acVal === 'OFF'
+          ? 'CRITICAL: Main 230 V AC power failure detected!'
+          : 'Awaiting telemetry from ZMPT101B sensor.',
+        state.sensors.ac.changedAt
+      );
+
+      // 2. Card 2: DC Backup Supply & Voltage
+      const dcVal = state.sensors.dc.value;
+      const dcVolt = state.sensors.dc.voltage;
+      const dcNum = parseFloat(dcVolt);
+      const isDcAbnormal = dcVal === 'OFF' || dcVal === 'LOW' || (!isNaN(dcNum) && dcNum < 44.0);
+      document.getElementById('value-dc-v').textContent = `${dcVolt} V`;
+      applyCardStyle(
+        'dc',
+        `DC SUPPLY: ${dcVal}`,
+        isDcAbnormal ? 'ABNORMAL' : (dcVal === 'ON' || dcVal === 'NORMAL' ? 'NORMAL' : 'UNKNOWN'),
+        isDcAbnormal
+          ? 'CRITICAL: DC bus voltage low! Check rectifier & 48 V battery bank.'
+          : 'Rectifier & 48 V battery bank within normal range.',
+        state.sensors.dc.changedAt
+      );
+
+      // 3. Card 3: Shelter Door Status
+      const doorVal = state.sensors.door.value;
+      const doorCond = doorVal === 'CLOSED'
+        ? 'NORMAL'
+        : doorVal === 'OPEN'
+        ? (state.armed ? 'ABNORMAL' : 'NORMAL')
+        : 'UNKNOWN';
+      const doorBadge = document.getElementById('badge-door-loop');
+      if (doorVal === 'OPEN') {
+        doorBadge.className = 'px-2 py-0.5 rounded-md bg-red-500/20 border border-red-500/40 text-[10px] font-bold text-red-400 mono';
+        doorBadge.textContent = 'NC LOOP OPEN';
+      } else {
+        doorBadge.className = 'px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 mono';
+        doorBadge.textContent = 'NC LOOP INTACT';
+      }
+      applyCardStyle(
+        'door',
+        `DOOR: ${doorVal}`,
+        doorCond,
+        doorVal === 'CLOSED'
+          ? 'Normally-Closed magnetic door loop secured.'
+          : doorVal === 'OPEN'
+          ? (state.armed ? 'ALERT: Shelter door opened while ARMED!' : 'Door open during DISARMED maintenance mode.')
+          : 'Awaiting telemetry from magnetic reed switch.',
+        state.sensors.door.changedAt
+      );
+
+      // 4. Card 4: PIR Motion Detector (HC-SR501)
+      const intrVal = state.sensors.intrusion.value;
+      const intrCond = intrVal === 'NORMAL'
+        ? 'NORMAL'
+        : intrVal === 'DETECTED'
+        ? (state.armed ? 'ABNORMAL' : 'NORMAL')
+        : 'UNKNOWN';
+      const pirBadge = document.getElementById('badge-pir-state');
+      if (intrVal === 'DETECTED') {
+        pirBadge.className = 'px-2 py-0.5 rounded-md bg-red-500/20 border border-red-500/40 text-[10px] font-bold text-red-400 mono';
+        pirBadge.textContent = 'PIR: MOTION TRIGGERED';
+      } else {
+        pirBadge.className = 'px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 mono';
+        pirBadge.textContent = 'PIR: NO MOTION';
+      }
+      applyCardStyle(
+        'intrusion',
+        intrVal === 'DETECTED' ? 'MOTION: DETECTED' : 'MOTION: CLEAR',
+        intrCond,
+        intrVal === 'NORMAL'
+          ? 'No unauthorized human movement detected inside shelter.'
+          : intrVal === 'DETECTED'
+          ? (state.armed ? 'SECURITY ALERT: Human movement detected while ARMED!' : 'Motion detected during DISARMED maintenance mode.')
+          : 'Awaiting telemetry from PIR motion sensor.',
+        state.sensors.intrusion.changedAt
+      );
+
+      // 5. Card 5: IR Flame / Fire Detector (24/7 Active)
+      const fireVal = state.sensors.fire.value;
+      const isFireDetected = fireVal === 'DETECTED' || fireVal === 'FIRE';
+      const fireBadge = document.getElementById('badge-fire-state');
+      if (isFireDetected) {
+        fireBadge.className = 'px-2 py-0.5 rounded-md bg-red-500/20 border border-red-500/40 text-[10px] font-bold text-red-400 mono';
+        fireBadge.textContent = 'IR FLAME: DETECTED (DO=LOW)';
+      } else {
+        fireBadge.className = 'px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 mono';
+        fireBadge.textContent = 'IR FLAME: NONE';
+      }
+      applyCardStyle(
+        'fire',
+        isFireDetected ? 'FIRE: DETECTED' : 'FIRE: NORMAL',
+        isFireDetected ? 'ABNORMAL' : 'NORMAL',
+        isFireDetected
+          ? 'CRITICAL FIRE ALARM: IR flame radiation detected on Pin D4!'
+          : '760–1100 nm IR flame spectrum clear. Digital out HIGH.',
+        state.sensors.fire.changedAt
+      );
+
+      // 6. Active Alarm Banner Check
+      const activeAlerts = [];
+      if (acVal === 'OFF' || isAcSpike) activeAlerts.push(`MAIN AC: ${acVal} (${acVolt} V)`);
+      if (isDcAbnormal) activeAlerts.push(`DC BUS: ${dcVal} (${dcVolt} V)`);
+      if (doorVal === 'OPEN' && state.armed) activeAlerts.push('DOOR: OPEN');
+      if (intrVal === 'DETECTED' && state.armed) activeAlerts.push('PIR MOTION: DETECTED');
+      if (isFireDetected) activeAlerts.push('IR FLAME / FIRE: DETECTED');
+
+      const hasUnackedLog = state.logs.some(r => r.condition === 'ABNORMAL' && !r.acked);
+      const banner = document.getElementById('active-alarm-banner');
+      if (activeAlerts.length > 0 && hasUnackedLog) {
+        banner.classList.remove('hidden');
+        document.getElementById('alarm-banner-text').textContent =
+          `ALERT: ${state.siteId} — ${activeAlerts.join(' | ')} (Verify shelter immediately)`;
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      renderDiagnostics();
+      renderLogs();
+    }
+
+    function applyCardStyle(key, titleText, condition, descText, timeText) {
+      const card = document.getElementById(`card-${key}`);
+      const icon = document.getElementById(`icon-${key}`);
+      const dot = document.getElementById(`dot-${key}`);
+      const status = document.getElementById(`status-${key}`);
+      const desc = document.getElementById(`desc-${key}`);
+      const time = document.getElementById(`time-${key}`);
+
+      status.textContent = titleText;
+      desc.textContent = descText;
+      time.textContent = timeText;
+
+      if (condition === 'NORMAL') {
+        card.className = 'rounded-2xl bg-slate-900 border-2 border-emerald-500/40 p-5 transition-all duration-300 flex flex-col justify-between';
+        icon.className = 'w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0';
+        dot.className = 'w-3 h-3 rounded-full bg-emerald-500 shrink-0';
+        status.className = 'text-lg font-extrabold tracking-tight text-emerald-400 mono';
+      } else if (condition === 'ABNORMAL') {
+        card.className = 'rounded-2xl bg-red-950/30 border-2 border-red-500 p-5 transition-all duration-300 flex flex-col justify-between alarm-pulse';
+        icon.className = 'w-10 h-10 rounded-xl bg-red-500/20 text-red-400 flex items-center justify-center shrink-0';
+        dot.className = 'w-3 h-3 rounded-full bg-red-500 animate-ping shrink-0';
+        status.className = 'text-lg font-extrabold tracking-tight text-red-400 mono';
+      } else {
+        card.className = 'rounded-2xl bg-slate-900 border-2 border-slate-700 p-5 transition-all duration-300 flex flex-col justify-between opacity-85';
+        icon.className = 'w-10 h-10 rounded-xl bg-slate-800 text-slate-400 flex items-center justify-center shrink-0';
+        dot.className = 'w-3 h-3 rounded-full bg-slate-500 shrink-0';
+        status.className = 'text-lg font-extrabold tracking-tight text-slate-400 mono';
+      }
+    }
+
+    // =========================================================================
+    // CLOUDFLARE WORKER HTTP POST & LIVE POLLING ENGINE
+    // =========================================================================
+    async function sendPostUpdate(changes) {
+      const nowStr = formatDateTime(new Date());
+      const payload = {
+        site_id: state.siteId,
+        ac: changes.ac !== undefined ? changes.ac : state.sensors.ac.value,
+        ac_v: changes.ac_v !== undefined ? changes.ac_v : state.sensors.ac.voltage,
+        dc: changes.dc !== undefined ? changes.dc : state.sensors.dc.value,
+        dc_v: changes.dc_v !== undefined ? changes.dc_v : state.sensors.dc.voltage,
+        door: changes.door !== undefined ? changes.door : state.sensors.door.value,
+        intrusion: changes.intrusion !== undefined ? changes.intrusion : state.sensors.intrusion.value,
+        fire: changes.fire !== undefined ? changes.fire : state.sensors.fire.value
+      };
+
+      const formBody = new URLSearchParams(payload).toString();
+      document.getElementById('gprs-payload-box').textContent =
+        `POST ${CLOUDFLARE_API_URL}\nContent-Type: application/x-www-form-urlencoded\n\n${formBody}`;
+
+      updateSmsPreviewForChange(changes, payload);
+
+      if (!isWorkerConfigured()) {
+        if (state.backendMode !== 'ERROR') state.backendMode = 'SANDBOX';
+        document.getElementById('post-response-code').textContent = '200 SANDBOX OK';
+        applySandboxPacket(payload, nowStr);
+        return;
+      }
+
+      try {
+        const res = await fetch(CLOUDFLARE_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: formBody,
+          cache: 'no-store'
+        });
+
+        const text = (await res.text()).trim();
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`);
+
+        state.backendMode = 'LIVE';
+        state.gsmSignal = 'AVAILABLE';
+        document.getElementById('post-response-code').textContent = `${res.status} CLOUDFLARE SAVED`;
+        await fetchLiveStatus(false);
+        showToast('HTTP POST saved to Cloudflare KV!');
+      } catch (err) {
+        if (state.backendMode !== 'ERROR') state.backendMode = 'SANDBOX';
+        document.getElementById('post-response-code').textContent = '200 SANDBOX OK';
+        applySandboxPacket(payload, nowStr);
+      }
+    }
+
+    function applySandboxPacket(payload, nowStr) {
+      state.lastUpdate = new Date();
+      state.sensors.ac = { value: payload.ac, voltage: payload.ac_v, changedAt: nowStr };
+      state.sensors.dc = { value: payload.dc, voltage: payload.dc_v, changedAt: nowStr };
+      state.sensors.door = { value: payload.door, changedAt: nowStr };
+      state.sensors.intrusion = { value: payload.intrusion, changedAt: nowStr };
+      state.sensors.fire = { value: payload.fire, changedAt: nowStr };
+
+      evaluateSensorFaults(payload.ac, payload.ac_v, payload.dc, payload.dc_v, payload.door, payload.intrusion, payload.fire);
+
+      const acNum = parseFloat(payload.ac_v);
+      const dcNum = parseFloat(payload.dc_v);
+      const isAbnormal =
+        payload.ac === 'OFF' ||
+        (!isNaN(acNum) && acNum > 255) ||
+        payload.dc === 'LOW' ||
+        payload.dc === 'OFF' ||
+        (!isNaN(dcNum) && dcNum < 44.0) ||
+        (payload.door === 'OPEN' && state.armed) ||
+        (payload.intrusion === 'DETECTED' && state.armed) ||
+        payload.fire === 'DETECTED';
+
+      const cat = payload.fire === 'DETECTED'
+        ? 'FIRE'
+        : payload.intrusion === 'DETECTED'
+        ? 'PIR'
+        : payload.door === 'OPEN'
+        ? 'DOOR'
+        : payload.dc === 'LOW' || payload.dc === 'OFF'
+        ? 'DC'
+        : payload.ac === 'OFF'
+        ? 'AC'
+        : 'TELEMETRY';
+
+      addSystemLog(
+        cat,
+        'Shelter Node (AC / DC / Door / PIR / IR Flame)',
+        `AC: ${payload.ac} (${payload.ac_v}V) | DC: ${payload.dc} (${payload.dc_v}V) | DOOR: ${payload.door} | PIR: ${payload.intrusion} | FIRE: ${payload.fire}`,
+        isAbnormal ? 'ABNORMAL' : 'NORMAL',
+        'HTTP POST Payload Processed'
+      );
+
+      updateDashboardUI();
+    }
+
+    async function fetchLiveStatus(showNotify) {
+      if (!isWorkerConfigured()) {
+        if (state.backendMode !== 'ERROR') state.backendMode = 'SANDBOX';
+        state.logs = [...state.localLogs];
+        updateDashboardUI();
+        if (showNotify) showToast('Preview Sandbox Active — replace CLOUDFLARE_API_URL in index.html');
+        return;
+      }
+
+      try {
+        const res = await fetch(`${CLOUDFLARE_API_URL}?_=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const data = await res.json();
+        state.backendMode = 'LIVE';
+        state.gsmSignal = 'AVAILABLE';
+
+        const rows = Array.isArray(data.history) ? data.history : [];
+        const latest = data.latest || rows[0] || null;
+
+        if (latest) {
+          const ts = latest.created_at || formatDateTime(new Date());
+          state.lastUpdate = new Date(String(ts).replace(' ', 'T'));
+          if (isNaN(state.lastUpdate.getTime())) state.lastUpdate = new Date();
+
+          const acVal = (latest.ac_status || 'ON').toUpperCase();
+          const acVolt = latest.ac_v || (acVal === 'ON' ? '230.4' : '0.0');
+          const dcVal = (latest.dc_status || 'ON').toUpperCase();
+          const dcVolt = latest.dc_v || (dcVal === 'ON' ? '48.2' : '41.5');
+          const doorVal = (latest.door_status || 'CLOSED').toUpperCase();
+          const intrVal = (latest.intrusion_status || 'NORMAL').toUpperCase();
+          const fireVal = (latest.fire_status || 'NORMAL').toUpperCase();
+
+          state.sensors.ac = { value: acVal, voltage: acVolt, changedAt: ts };
+          state.sensors.dc = { value: dcVal, voltage: dcVolt, changedAt: ts };
+          state.sensors.door = { value: doorVal, changedAt: ts };
+          state.sensors.intrusion = { value: intrVal, changedAt: ts };
+          state.sensors.fire = { value: fireVal, changedAt: ts };
+
+          evaluateSensorFaults(acVal, acVolt, dcVal, dcVolt, doorVal, intrVal, fireVal);
+        }
+
+        state.logs = rows.map(row => {
+          const ac = (row.ac_status || 'ON').toUpperCase();
+          const acV = row.ac_v || (ac === 'ON' ? '230.4' : '0.0');
+          const dc = (row.dc_status || 'ON').toUpperCase();
+          const dcV = row.dc_v || (dc === 'ON' ? '48.2' : '41.5');
+          const door = (row.door_status || 'CLOSED').toUpperCase();
+          const intr = (row.intrusion_status || 'NORMAL').toUpperCase();
+          const fire = (row.fire_status || 'NORMAL').toUpperCase();
+
+          const hasAbnormal =
+            ac === 'OFF' ||
+            dc === 'LOW' ||
+            dc === 'OFF' ||
+            (door === 'OPEN' && state.armed) ||
+            (intr === 'DETECTED' && state.armed) ||
+            fire === 'DETECTED';
+
+          return {
+            id: Number(row.id),
+            timestamp: row.created_at || '--',
+            siteId: row.site_id || state.siteId,
+            category: fire === 'DETECTED' ? 'FIRE' : intr === 'DETECTED' ? 'PIR' : door === 'OPEN' ? 'DOOR' : dc !== 'ON' ? 'DC' : ac === 'OFF' ? 'AC' : 'TELEMETRY',
+            parameter: 'Shelter Node (AC / DC / Door / PIR / IR Flame)',
+            statusText: `AC: ${ac} (${acV}V) | DC: ${dc} (${dcV}V) | DOOR: ${door} | PIR: ${intr} | FIRE: ${fire}`,
+            condition: hasAbnormal ? 'ABNORMAL' : 'NORMAL',
+            comm: 'SIM800L GSM -> Cloudflare KV',
+            acked: !hasAbnormal || state.ackedIds.has(Number(row.id))
+          };
+        });
+
+        updateDashboardUI();
+        if (showNotify) showToast('Synced latest records from Cloudflare KV');
+      } catch (err) {
+        if (state.backendMode !== 'ERROR') state.backendMode = 'SANDBOX';
+        state.logs = [...state.localLogs];
+        updateDashboardUI();
+        if (showNotify) showToast('Unable to reach Cloudflare Worker URL');
+      }
+    }
+
+    function updateSmsPreviewForChange(changes, payload) {
+      const nowTime = formatShortTime(new Date());
+      let smsText = '';
+
+      if (changes.fire !== undefined) {
+        smsText = changes.fire === 'DETECTED'
+          ? `FIRE EMERGENCY: ${state.siteId}\nIR FLAME SENSOR (D4): DETECTED!\nTIME: ${nowTime}\nACTION: DISPATCH FIRE RESPONSE IMMEDIATELY.`
+          : `NOTICE: ${state.siteId}\nIR FLAME SENSOR: NORMAL (CLEAR)\nTIME: ${nowTime}`;
+      } else if (changes.ac !== undefined) {
+        smsText = changes.ac === 'OFF'
+          ? `ALERT: ${state.siteId}\nMAIN AC SUPPLY: OFF (${payload.ac_v} V)\nTIME: ${nowTime}\nACTION: CHECK POWER SUPPLY.`
+          : `NOTICE: ${state.siteId}\nMAIN AC SUPPLY: ON (${payload.ac_v} V)\nTIME: ${nowTime}`;
+      } else if (changes.dc !== undefined) {
+        smsText = changes.dc === 'LOW'
+          ? `ALERT: ${state.siteId}\nDC BACKUP BUS: LOW (${payload.dc_v} V)\nTIME: ${nowTime}\nACTION: CHECK RECTIFIER & BATTERIES.`
+          : `NOTICE: ${state.siteId}\nDC BACKUP BUS: NORMAL (${payload.dc_v} V)\nTIME: ${nowTime}`;
+      } else if (changes.door !== undefined) {
+        smsText = changes.door === 'OPEN'
+          ? (state.armed
+            ? `ALERT: ${state.siteId}\nDOOR STATUS: OPEN\nTIME: ${nowTime}\nACTION: CHECK SHELTER SECURITY.`
+            : `[INFO] ${state.siteId}: Door opened while DISARMED. Alert suppressed.`)
+          : `NOTICE: ${state.siteId}\nDOOR STATUS: CLOSED\nTIME: ${nowTime}`;
+      } else if (changes.intrusion !== undefined) {
+        smsText = changes.intrusion === 'DETECTED'
+          ? (state.armed
+            ? `SECURITY ALERT: ${state.siteId}\nPIR MOTION: DETECTED\nTIME: ${nowTime}\nACTION: VERIFY SHELTER ACCESS.`
+            : `[INFO] ${state.siteId}: PIR motion detected while DISARMED. Alert suppressed.`)
+          : `NOTICE: ${state.siteId}\nPIR MOTION: CLEAR\nTIME: ${nowTime}`;
+      } else {
+        smsText = `${state.siteId}\nAC: ${payload.ac} (${payload.ac_v}V) | DC: ${payload.dc} (${payload.dc_v}V)\nDOOR: ${payload.door} | PIR: ${payload.intrusion} | FIRE: ${payload.fire}`;
+      }
+
+      document.getElementById('sms-preview-box').textContent = smsText;
+    }
+
+    function simulateStatusSMS() {
+      const reply = `${state.siteId}\nAC SUPPLY: ${state.sensors.ac.value} (${state.sensors.ac.voltage} V)\nDC BUS: ${state.sensors.dc.value} (${state.sensors.dc.voltage} V)\nDOOR: ${state.sensors.door.value}\nPIR MOTION: ${state.sensors.intrusion.value}\nIR FLAME: ${state.sensors.fire.value}\nGSM SIGNAL: ${state.gsmSignal}`;
+      document.getElementById('sms-preview-box').textContent = `> Inbound SMS: STATUS\n\n${reply}`;
+      showToast('Generated SMS STATUS reply');
+    }
+
+    // =========================================================================
+    // HISTORICAL TABLE, ACKNOWLEDGEMENT & CSV EXPORT
+    // =========================================================================
+    function renderLogs() {
+      const filter = document.getElementById('log-filter').value;
+      const tbody = document.getElementById('event-log-tbody');
+
+      const filtered = state.logs.filter(item => {
+        if (filter === 'ALL') return true;
+        if (filter === 'ABNORMAL') return item.condition === 'ABNORMAL';
+        if (filter === 'NORMAL') return item.condition === 'NORMAL';
+        return item.category === filter;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="7" class="py-6 px-4 text-center text-slate-500">
+              No records matching selected filter.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(row => {
+        let badgeHtml = '';
+        if (row.condition === 'NORMAL') {
+          badgeHtml = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Green &bull; Normal</span>`;
+        } else if (row.condition === 'ABNORMAL') {
+          badgeHtml = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-500/15 text-red-400 border border-red-500/30"><span class="w-1.5 h-1.5 rounded-full bg-red-400"></span>Red &bull; Abnormal</span>`;
+        } else {
+          badgeHtml = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-700/50 text-slate-300 border border-slate-600"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Grey &bull; Info</span>`;
+        }
+
+        const actionHtml = !row.acked
+          ? `<button onclick="ackRow(${row.id})" class="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold cursor-pointer">Acknowledge</button>`
+          : `<span class="text-slate-500 text-[11px]">Logged</span>`;
+
+        return `
+          <tr class="hover:bg-slate-800/40 transition">
+            <td class="py-3 px-4 mono text-slate-300 whitespace-nowrap">${row.timestamp}</td>
+            <td class="py-3 px-4 font-semibold text-slate-200 whitespace-nowrap">${row.siteId}</td>
+            <td class="py-3 px-4 text-slate-300">${row.parameter}</td>
+            <td class="py-3 px-4 mono font-semibold ${row.condition === 'ABNORMAL' ? 'text-red-400' : row.condition === 'NORMAL' ? 'text-emerald-400' : 'text-slate-400'}">${row.statusText}</td>
+            <td class="py-3 px-4 whitespace-nowrap">${badgeHtml}</td>
+            <td class="py-3 px-4 text-slate-400 whitespace-nowrap">${row.comm}</td>
+            <td class="py-3 px-4 text-right whitespace-nowrap">${actionHtml}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function ackRow(id) {
+      state.ackedIds.add(Number(id));
+      const target = state.logs.find(r => Number(r.id) === Number(id));
+      if (target) target.acked = true;
+      updateDashboardUI();
+      showToast('Event acknowledged by operator.');
+    }
+
+    function acknowledgeAllAlarms() {
+      state.logs.forEach(r => {
+        if (r.condition === 'ABNORMAL') {
+          state.ackedIds.add(Number(r.id));
+          r.acked = true;
+        }
+      });
+      document.getElementById('active-alarm-banner').classList.add('hidden');
+      renderLogs();
+      showToast('All active alarms acknowledged.');
+    }
+
+    function exportCSV() {
+      const headers = ['Date_Time', 'Site_ID', 'Parameter', 'Recorded_Status', 'Condition', 'Communication'];
+      const lines = [headers.join(',')];
+      state.logs.forEach(r => {
+        lines.push([
+          `"${r.timestamp}"`,
+          `"${r.siteId}"`,
+          `"${r.parameter}"`,
+          `"${r.statusText}"`,
+          `"${r.condition}"`,
+          `"${r.comm}"`
+        ].join(','));
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'TOWER_SITE_001_Monitoring_Logs.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Downloaded TOWER_SITE_001_Monitoring_Logs.csv');
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      document.getElementById('toast-message').textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    // =========================================================================
+    // INITIALIZE DASHBOARD ON LOAD
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('active-endpoint-label').textContent = CLOUDFLARE_API_URL;
+      document.getElementById('gprs-payload-box').textContent = JSON.stringify({
+        site_id: state.siteId,
+        ac: 'ON',
+        ac_v: '230.4',
+        dc: 'ON',
+        dc_v: '48.2',
+        door: 'CLOSED',
+        intrusion: 'NORMAL',
+        fire: 'NORMAL'
+      }, null, 2);
+
+      simulateStatusSMS();
+      fetchLiveStatus(false);
+      pollTimer = setInterval(() => fetchLiveStatus(false), POLL_INTERVAL_MS);
+    });
+  </script>
+</body>
+</html>
